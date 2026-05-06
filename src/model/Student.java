@@ -1,4 +1,3 @@
-
 package model;
 
 import java.util.ArrayList;
@@ -7,26 +6,48 @@ import java.util.List;
 public class Student {
     private String id;
     private String name;
-    private List<Double> grades;
+    private List<SubjectGrade> subjectGrades;
 
     public Student(String id, String name) {
         this.id = id;
         this.name = name;
-        this.grades = new ArrayList<>();
+        this.subjectGrades = new ArrayList<>();
     }
 
-    public void addGrade(double grade) {
-        this.grades.add(grade);
+    public void addSubjectGrade(String subjectName, double grade, double coefficient) {
+        this.subjectGrades.add(new SubjectGrade(subjectName, grade, coefficient));
     }
 
     public double getAverage() {
-        return grades.stream().mapToDouble(Double::doubleValue).average().orElse(0.0);
+        double totalCoefficients = subjectGrades.stream()
+                .mapToDouble(SubjectGrade::getCoefficient)
+                .sum();
+
+        if (totalCoefficients == 0.0) {
+            return 0.0;
+        }
+
+        double weightedSum = subjectGrades.stream()
+                .mapToDouble(subjectGrade -> subjectGrade.getGrade() * subjectGrade.getCoefficient())
+                .sum();
+
+        return weightedSum / totalCoefficients;
     }
 
-    // Getters and toString()
-    public String getId() { return id; }
+    public String getId() {
+        return id;
+    }
+
+    public String getName() {
+        return name;
+    }
+
+    public List<SubjectGrade> getSubjectGrades() {
+        return subjectGrades;
+    }
+
     @Override
     public String toString() {
-        return "Student[ID=" + id + ", Name=" + name + ", Avg=" + String.format("%.2f", getAverage()) + "]";
+        return "Student[ID=" + id + ", Name=" + name + ", Subjects=" + subjectGrades + ", Avg=" + String.format("%.2f", getAverage()) + "]";
     }
 }
