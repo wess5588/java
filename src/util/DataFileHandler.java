@@ -9,12 +9,14 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
-import java.util.stream.Collectors;
 
 public class DataFileHandler {
     private static final String FILE_NAME = "students.csv";
+    private static final String HEADER = "Student ID,Name,Subject,Grade,Coefficient";
     private static final Pattern SUBJECT_PATTERN = Pattern.compile("(.+):([0-9]+(?:\\.[0-9]+)?)\\(coef ([0-9]+(?:\\.[0-9]+)?)\\)");
 
     public void saveToCSV(List<Student> students) throws IOException {
@@ -22,13 +24,20 @@ public class DataFileHandler {
         Path tempPath = Path.of(FILE_NAME + ".tmp");
 
         try (BufferedWriter writer = Files.newBufferedWriter(tempPath)) {
+            writer.write(HEADER);
+            writer.newLine();
+
             for (Student s : students) {
-                String subjects = s.getSubjectGrades().stream()
-                        .map(this::formatSubjectGrade)
-                        .collect(Collectors.joining("; "));
-                String line = String.format("%s,%s,%s,%.2f", s.getId(), s.getName(), subjects, s.getAverage());
-                writer.write(line);
-                writer.newLine();
+                for (SubjectGrade subjectGrade : s.getSubjectGrades()) {
+                    writer.write(String.join(",",
+                            escapeCsv(s.getId()),
+                            escapeCsv(s.getName()),
+                            escapeCsv(subjectGrade.getSubjectName()),
+                            String.format("%.2f", subjectGrade.getGrade()),
+                            String.format("%.2f", subjectGrade.getCoefficient())
+                    ));
+                    writer.newLine();
+                }
             }
         }
 
@@ -41,33 +50,85 @@ public class DataFileHandler {
     }
 
     public List<Student> loadFromCSV() throws IOException {
-        List<Student> students = new ArrayList<>();
+        Map<String, Student> studentsById = new LinkedHashMap<>();
         File file = new File(FILE_NAME);
 
         if (!file.exists()) {
-            return students;
+            return new ArrayList<>();
         }
 
         try (BufferedReader reader = new BufferedReader(new FileReader(file))) {
             String line;
+            boolean headerChecked = false;
 
             while ((line = reader.readLine()) != null) {
                 if (line.trim().isEmpty()) {
                     continue;
                 }
 
-                Student student = parseStudent(line);
-
-                if (student != null) {
-                    students.add(student);
+                if (!headerChecked && line.equals(HEADER)) {
+                    headerChecked = true;
+                    continue;
                 }
+
+                headerChecked = true;
+                addParsedLine(studentsById, line);
             }
         }
 
-        return students;
+        return new ArrayList<>(studentsById.values());
     }
 
-    private Student parseStudent(String line) {
+    private void addParsedLine(Map<String, Student> studentsById, String line) {
+        List<String> columns = parseCsvLine(line);
+
+        if (columns.size() >= 5) {
+            String id = columns.get(0).trim();
+            String name = columns.get(1).trim();
+            String subjectName = columns.get(2).trim();
+            double grade = Double.parseDouble(columns.get(3).trim());
+            double coefficient = Double.parseDouble(columns.get(4).trim());
+
+            Student student = studentsById.computeIfAbsent(id, key -> new Student(id, name));
+            student.addSubjectGrade(subjectName, grade, coefficient);
+            return;
+        }
+
+        Student legacyStudent = parseLegacyStudent(line);
+
+        if (legacyStudent != null) {
+            studentsById.put(legacyStudent.getId(), legacyStudent);
+        }
+    }
+
+    private List<String> parseCsvLine(String line) {
+        List<String> columns = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        boolean insideQuotes = false;
+
+        for (int i = 0; i < line.length(); i++) {
+            char currentChar = line.charAt(i);
+
+            if (currentChar == '"') {
+                if (insideQuotes && i + 1 < line.length() && line.charAt(i + 1) == '"') {
+                    current.append('"');
+                    i++;
+                } else {
+                    insideQuotes = !insideQuotes;
+                }
+            } else if (currentChar == ',' && !insideQuotes) {
+                columns.add(current.toString());
+                current.setLength(0);
+            } else {
+                current.append(currentChar);
+            }
+        }
+
+        columns.add(current.toString());
+        return columns;
+    }
+
+    private Student parseLegacyStudent(String line) {
         String[] parts = line.split(",", 4);
 
         if (parts.length < 3) {
@@ -95,10 +156,11 @@ public class DataFileHandler {
         return student;
     }
 
-    private String formatSubjectGrade(SubjectGrade subjectGrade) {
-        return String.format("%s:%.2f(coef %.2f)",
-                subjectGrade.getSubjectName(),
-                subjectGrade.getGrade(),
-                subjectGrade.getCoefficient());
+    private String escapeCsv(String value) {
+        if (value.contains(",") || value.contains("\"") || value.contains("\n")) {
+            return "\"" + value.replace("\"", "\"\"") + "\"";
+        }
+
+        return value;
     }
 }

@@ -49,6 +49,10 @@ public class StudentRepository implements IGenericRepository<Student, String> {
         return new ArrayList<>(studentMap.values());
     }
 
+    public boolean existsById(String id) {
+        return studentMap.containsKey(normalizeId(id));
+    }
+
     public void saveAllToDisk() throws IOException {
         fileHandler.saveToCSV(findAll());
     }
